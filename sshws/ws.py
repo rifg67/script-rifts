@@ -160,14 +160,17 @@ async def target_to_client(treader, cwriter):
         close(cwriter)          # target selesai -> tutup klien
 
 
-async def client_to_target(creader, cwriter, twriter):
+async def client_to_target(creader, cwriter, twriter, first=b""):
     pending = b""
     filtering = True            # buang request HTTP tambahan di awal aliran
     try:
         while True:
-            data = await creader.read(BUF)
-            if not data:
-                break
+            if first:
+                data, first = first, b""    # sisa paket pertama ikut disaring
+            else:
+                data = await creader.read(BUF)
+                if not data:
+                    break
             if filtering:
                 data = pending + data
                 pending = b""
@@ -220,13 +223,15 @@ async def handle(creader, cwriter, thost, tport, max_conn):
         if buf:
             log.debug("awal dari %s: %r", peer, buf[:300])
         reply = b""
+        first = b""
         if buf is not None and looks_http(buf):
             head, rest = await read_head(creader, buf)
             if head is None:
                 cwriter.write(b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n")
                 return
             reply = response_for(head)
-            buf = rest
+            first = rest        # bisa berisi request HTTP tambahan ([split]) -> disaring
+            buf = b""
 
         try:
             treader, twriter = await asyncio.wait_for(
@@ -246,7 +251,7 @@ async def handle(creader, cwriter, thost, tport, max_conn):
             await twriter.drain()
         log.debug("sambung %s -> %s:%s", peer, thost, tport)
 
-        t1 = asyncio.ensure_future(client_to_target(creader, cwriter, twriter))
+        t1 = asyncio.ensure_future(client_to_target(creader, cwriter, twriter, first))
         t2 = asyncio.ensure_future(target_to_client(treader, cwriter))
         done, pend = await asyncio.wait([t1, t2], return_when=asyncio.FIRST_COMPLETED)
         if pend:
@@ -330,3 +335,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+    
