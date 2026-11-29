@@ -1,78 +1,58 @@
 #!/bin/bash
-# Proxy For Edukasi & Imclass
+# insshws.sh - pasang proxy WebSocket SSH/OpenVPN (ws.py).
+# Tanpa binary pihak ketiga, tanpa cek lisensi, hanya mengunduh dari repo sendiri.
+set -e
+REPO="https://raw.githubusercontent.com/rifg67/script-rifts/main/"
+WS_SHA256=""   # isi dengan hasil `sha256sum ws.py` agar unduhan diverifikasi (opsional)
+
+# teks status 101: baris 1 = teks, baris 2 = warna
 file_path="/etc/handeling"
-
-# Cek apakah file ada
-if [ ! -f "$file_path" ]; then
-    # Jika file tidak ada, buat file dan isi dengan dua baris
-    echo -e "rifganss Server Connected\nBLUE" | sudo tee "$file_path" > /dev/null
-    echo "File '$file_path' berhasil dibuat."
-else
-    # Jika file ada, cek apakah isinya kosong
-    if [ ! -s "$file_path" ]; then
-        # Jika file ada tetapi kosong, isi dengan dua baris
-        echo -e "rifganss Server Connected\nBlue" | sudo tee "$file_path" > /dev/null
-        echo "File '$file_path' kosong dan telah diisi."
-    else
-        # Jika file ada dan berisi data, tidak lakukan apapun
-        echo "File '$file_path' sudah ada dan berisi data."
-    fi
+if [ ! -s "$file_path" ]; then
+    printf 'rifganss Server Connected\nBLUE\n' > "$file_path"
 fi
-# Link Hosting Kalian
-sudo apt install python3
 
-wget -O /usr/local/bin/ws "https://raw.githubusercontent.com/rifg67/script-rifts/main/sshws/ws"
-chmod +x /usr/local/bin/ws
+apt-get install -y python3 >/dev/null 2>&1 || true
 
-# Installing Service
-cat > /etc/systemd/system/ws.service << END
+# bersihkan ws lama (binary & service)
+for s in ws ws-ovpn; do
+    systemctl disable --now "$s" >/dev/null 2>&1 || true
+    rm -f "/etc/systemd/system/$s.service"
+done
+rm -f /usr/local/bin/ws /usr/local/bin/ws-ovpn
+
+wget -q -O /usr/local/bin/ws.py "${REPO}sshws/ws.py"
+if [ -n "$WS_SHA256" ] && ! echo "$WS_SHA256  /usr/local/bin/ws.py" | sha256sum -c - >/dev/null 2>&1; then
+    echo "[ERROR] hash ws.py tidak cocok, dibatalkan" >&2
+    rm -f /usr/local/bin/ws.py
+    exit 1
+fi
+python3 -m py_compile /usr/local/bin/ws.py
+chmod 755 /usr/local/bin/ws.py
+
+cat > /etc/systemd/system/ws.service << 'END'
 [Unit]
-Description=Proxy Mod By PX Store 
-Documentation=https://t.me/frel01
+Description=WebSocket SSH/OpenVPN proxy (ws.py)
 After=network.target nss-lookup.target
 
 [Service]
 Type=simple
-User=root
-CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_BIND_SERVICE
-AmbientCapabilities=CAP_NET_ADMIN CAP_NET_BIND_SERVICE
+User=nobody
+Group=nogroup
+ExecStart=/usr/bin/python3 /usr/local/bin/ws.py 10015:127.0.0.1:109 10012:127.0.0.1:1194
+Restart=always
+RestartSec=2
+LimitNOFILE=65535
 NoNewPrivileges=true
-ExecStart=/usr/local/bin/ws
-Restart=on-failure
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
 
 [Install]
 WantedBy=multi-user.target
 END
 
 systemctl daemon-reload
-systemctl enable ws.service
-systemctl start ws.service
-systemctl restart ws.service
-
-wget -O /usr/local/bin/ws-ovpn "http://raw.githubusercontent.com/rifg67/script-rifts/main/sshws/ws"
-chmod +x /usr/local/bin/ws-ovpn
-
-# Installing Service
-cat > /etc/systemd/system/ws-ovpn.service << END
-[Unit]
-Description=Proxy Mod By PeyxDev
-Documentation=https://t.me/frel01
-After=network.target nss-lookup.target
-
-[Service]
-Type=simple
-User=root
-CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_BIND_SERVICE
-AmbientCapabilities=CAP_NET_ADMIN CAP_NET_BIND_SERVICE
-NoNewPrivileges=true
-ExecStart=/usr/local/bin/ws-ovpn 2086
-Restart=on-failure
-
-[Install]
-WantedBy=multi-user.target
-END
-
-systemctl daemon-reload
-systemctl enable ws-ovpn
-systemctl restart ws-ovpn
-
+systemctl enable --now ws.service
