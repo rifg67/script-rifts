@@ -58,14 +58,46 @@ fi
 echo "== Beban =="
 echo "  Load: $(cut -d' ' -f1-3 /proc/loadavg) | koneksi 443: $(ss -tn state established '( sport = :443 )' | wc -l)"
 
-echo "== Kill-switch (detek/autocpu) =="
-f=$(ls /usr/bin/detek /usr/bin/securited 2>/dev/null | tr '\n' ' ')
-[ -z "$f" ] && ok "tidak ada file detek/securited" || bad "ada file: $f"
-c=$(grep -lE "detek|autocpu" /etc/cron.d/* 2>/dev/null | tr '\n' ' ')
-[ -z "$c" ] && ok "tidak ada cron detek/autocpu" || bad "cron ditemukan: $c"
-[ -x /usr/bin/autocpu ] && bad "/usr/bin/autocpu masih executable (chmod -x /usr/bin/autocpu)" || ok "autocpu nonaktif"
-u=$(id xwan peyx 2>/dev/null | tr '\n' ' ')
-[ -z "$u" ] && ok "user xwan/peyx tidak ada" || bad "user ditemukan: $u"
+echo "== Izin IP (detek/autocpu) =="
+# 1. user & file sisa versi lama yang tidak boleh ada
+u=$(id xwan peyx newbie 2>/dev/null | tr '\n' ' ')
+[ -z "$u" ] && ok "user xwan/peyx/newbie tidak ada" || bad "user ditemukan: $u"
+[ -e /etc/xray/.adm ] && bad "/etc/xray/.adm ada (berisi password teks biasa), hapus" || ok "tidak ada /etc/xray/.adm"
 
+# 2. detek harus versi bersih (v2), bukan versi lama yang membuat user/password
+if [ -e /usr/bin/detek ]; then
+    if grep -q "^# detek v2" /usr/bin/detek && ! grep -qE "update_keys|useradd|userdel|chpasswd|Ridwan112|Backdoor" /usr/bin/detek; then
+        ok "detek versi bersih (v2)"
+        if grep -qs "/usr/bin/detek" /etc/cron.d/cpu_xwan; then
+            ok "detek terjadwal (cron cpu_xwan)"
+        else
+            bad "detek terpasang tapi tidak dijadwalkan (cron /etc/cron.d/cpu_xwan tidak ada)"
+        fi
+    else
+        bad "detek versi LAMA (ada pembuatan user/password), ganti dengan install/detek terbaru"
+    fi
+else
+    if [ -e /etc/cron.d/cpu_xwan ]; then
+        bad "cron detek ada tapi /usr/bin/detek tidak ada"
+    else
+        ok "detek tidak dipasang (pengecekan izin IP dimatikan)"
+    fi
+fi
+
+# 3. status izin: sedang dibanned atau tidak
+if [ -e /usr/bin/securited ] || [ "$(cat /var/lib/detek.state 2>/dev/null)" = "blocked" ]; then
+    bad "VPS sedang DIBANNED (IP belum ada di ipx): service dimatikan oleh detek"
+else
+    ok "status izin IP: aktif"
+fi
+
+# 4. autocpu: boleh terpasang, tapi tidak boleh versi lama dan tidak boleh dijadwalkan
+if [ -e /usr/bin/autocpu ] && grep -qiE "PeyxDev|wa\.me/6283" /usr/bin/autocpu; then
+    bad "autocpu versi LAMA (kontak PeyxDev), ganti dengan install/autocpu.sh terbaru"
+else
+    ok "autocpu bersih atau tidak ada"
+fi
+c=$(grep -lE "autocpu" /etc/cron.d/* 2>/dev/null | tr '\n' ' ')
+[ -z "$c" ] && ok "autocpu tidak dijadwalkan" || bad "cron autocpu masih aktif: $c (update.sh belum jalan?)"
 echo
 if [ "$WARN" -eq 0 ]; then echo "HASIL: semua aman."; else echo "HASIL: $WARN hal perlu dicek (lihat [CEK] di atas)."; fi
