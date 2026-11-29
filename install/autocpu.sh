@@ -1,112 +1,107 @@
 #!/bin/bash
-biji=`date +"%Y-%m-%d" -d "$dateFromServer"`
-NC="\e[0m"
-RED="\033[0;31m"
-WH='\033[1;37m'
-ipsaya=$(curl -sS ipv4.icanhazip.com)
-data_server=$(curl -v --insecure --silent https://google.com/ 2>&1 | grep Date | sed -e 's/< Date: //')
-date_list=$(date +"%Y-%m-%d" -d "$data_server")
-data_ip="https://raw.githubusercontent.com/rifg67/script-rifts/main/ipx"
-checking_sc() {
-    useexp=$(curl -sS "$data_ip" | grep "$ipsaya" | awk '{print $3}')
-    date_list=$(date +%Y-%m-%d)
+# autocpu - cek izin IP (daftar: repo rifg67/script-rifts/ipx) + watchdog service.
+#
+# Prinsip:
+#  1. GitHub/jaringan bermasalah atau isi daftar tidak valid => lisensi DILEWATI,
+#     bukan dianggap banned.
+#  2. IP dicocokkan persis (bukan potongan teks).
+#  3. Tidak mengunduh lalu menjalankan kode dari repo secara otomatis.
+#     Kalau ada versi baru, cukup diberitahukan (update lewat menu Update).
 
-    if [[ $(date -d "$date_list" +%s) -lt $(date -d "$useexp" +%s) ]]; then
-        echo -e " [INFO] Fetching server version..."
-        REPO="https://raw.githubusercontent.com/rifg67/script-rifts/main/" # Ganti dengan URL repository Anda
-        serverV=$(curl -sS ${REPO}versi)
+PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
 
-        if [[ -f /opt/.ver ]]; then
-            localV=$(cat /opt/.ver)
-        else
-            localV="0"
-        fi
+# Kontak yang tampil di banner "banned". Isi dengan kontakmu sendiri.
+ADMIN_WA=""     # contoh: 62812xxxxxxxx
+ADMIN_TG=""     # contoh: username_telegram_kamu
 
-        if [[ $serverV == $localV ]]; then
-            echo -e " [INFO] Script sudah versi terbaru ($serverV). Tidak ada update yang diperlukan."
-            return
-        else
-            echo -e " [INFO] Versi script berbeda. Memulai proses update script..."
-            wget -q https://raw.githubusercontent.com/rifg67/script-rifts/main/menu/update.sh -O update.sh
-            chmod +x update.sh
-            ./update.sh
-            echo $serverV > /opt/.ver.local
-            return
-        fi
-    else
-        echo -e "\033[1;93m────────────────────────────────────────────\033[0m"
-        echo -e "\033[42m          404 NOT FOUND AUTOSCRIPT          \033[0m"
-        echo -e "\033[1;93m────────────────────────────────────────────\033[0m"
-        echo -e ""
-        echo -e "            \033[91;1mPERMISSION DENIED !\033[0m"
-        echo -e "   \033[0;33mYour VPS\033[0m $ipsaya \033[0;33mHas been Banned\033[0m"
+REPO="https://raw.githubusercontent.com/rifg67/script-rifts/main/"
+IPX_URL="${AUTOCPU_IPX_URL:-${REPO}ipx}"
+MASAAKTIF_FILE="${AUTOCPU_MASAAKTIF:-/etc/masaaktif}"
+CRON_FILE="${AUTOCPU_CRON:-/etc/cron.d/cpu_otm}"
+DETEK_BIN="${AUTOCPU_DETEK:-/usr/bin/detek}"
+VER_FILE="${AUTOCPU_VER:-/opt/.ver}"
+
+LICENSE_STATE="unknown"   # ok | banned | unknown
+
+fetch_ipx() {
+    local body
+    body=$(curl -fsS --max-time 15 "$IPX_URL" 2>/dev/null | tr -d '\r') || return 1
+    printf '%s\n' "$body" | grep -qE '^### [^ ]+ [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]+(\.[0-9]+){3}[[:space:]]*$' || return 1
+    printf '%s\n' "$body"
+}
+
+show_banned() {
+    echo -e "\033[1;93m────────────────────────────────────────────\033[0m"
+    echo -e "\033[42m          404 NOT FOUND AUTOSCRIPT          \033[0m"
+    echo -e "\033[1;93m────────────────────────────────────────────\033[0m"
+    echo -e ""
+    echo -e "            \033[91;1mPERMISSION DENIED !\033[0m"
+    echo -e "   \033[0;33mYour VPS\033[0m $ipsaya \033[0;33mHas been Banned\033[0m"
+    if [[ -n "$ADMIN_WA" || -n "$ADMIN_TG" ]]; then
         echo -e "     \033[0;33mBuy access permissions for scripts\033[0m"
         echo -e "             \033[0;33mContact Admin :\033[0m"
-        echo -e "      \033[2;32mWhatsApp\033[0m wa.me/6283151636921"
-        echo -e "      \033[2;32mTelegram\033[0m t.me/PeyxDev"
-        echo -e "\033[1;93m────────────────────────────────────────────\033[0m"
-cd
-        {
-> /etc/cron.d/cpu_otm
+        [[ -n "$ADMIN_WA" ]] && echo -e "      \033[2;32mWhatsApp\033[0m wa.me/${ADMIN_WA}"
+        [[ -n "$ADMIN_TG" ]] && echo -e "      \033[2;32mTelegram\033[0m t.me/${ADMIN_TG}"
+    fi
+    echo -e "\033[1;93m────────────────────────────────────────────\033[0m"
+}
 
-cat> /etc/cron.d/cpu_otm << END
+install_detek() {
+    {
+        local tmp
+        tmp=$(mktemp)
+        if wget -q -O "$tmp" "${REPO}install/detek" && [[ -s "$tmp" ]]; then
+            install -m 755 "$tmp" "$DETEK_BIN"
+        fi
+        rm -f "$tmp"
+        if [[ -x "$DETEK_BIN" ]]; then
+            cat > "$CRON_FILE" << END
 SHELL=/bin/sh
 PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
-*/5 * * * * root /usr/bin/detek
+*/5 * * * * root $DETEK_BIN
 END
+            "$DETEK_BIN"
+        fi
+    } &> /dev/null &
+}
 
-wget https://raw.githubusercontent.com/rifg67/script-rifts/main/install/detek
-mv detek /usr/bin/detek
-chmod +x /usr/bin/detek
-detek
-   } &> /dev/null &
-echo "Loading Extract and Setup detek" | lolcat
+checking_sc() {
+    local list useexp today serverV localV
+    ipsaya=$(curl -4 -fsS --max-time 8 ipv4.icanhazip.com 2>/dev/null | tr -d '[:space:]')
+    [[ "$ipsaya" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || return 0      # IP tak terbaca: lewati
+    list=$(fetch_ipx) || return 0                                      # daftar tak terbaca: lewati
+
+    useexp=$(printf '%s\n' "$list" | awk -v ip="$ipsaya" '$1=="###" && $4==ip {print $3; exit}')
+    today=$(date +%F)
+
+    if [[ -n "$useexp" ]]; then
+        echo "$(( ( $(date -d "$useexp" +%s) - $(date -d "$today" +%s) ) / 86400 )) Hari" > "$MASAAKTIF_FILE"
+    else
+        echo "0 Hari" > "$MASAAKTIF_FILE"
+    fi
+
+    if [[ -n "$useexp" && "$today" < "$useexp" ]]; then
+        LICENSE_STATE="ok"
+        serverV=$(curl -fsS --max-time 10 "${REPO}versi" 2>/dev/null)
+        localV=$(cat "$VER_FILE" 2>/dev/null || echo 0)
+        if [[ -n "$serverV" && "$serverV" != "$localV" ]]; then
+            echo " [INFO] Versi baru tersedia ($serverV, terpasang $localV). Jalankan menu Update."
+        fi
+    else
+        LICENSE_STATE="banned"
+        show_banned
+        install_detek
     fi
 }
 
 checking_sc
-cd
-today=$(date -d "0 days" +"%Y-%m-%d")
-Exp2=$(curl -sS https://raw.githubusercontent.com/rifg67/script-rifts/main/ipx | grep $ipsaya | awk '{print $3}')
-d1=$(date -d "$Exp2" +%s)
-d2=$(date -d "$today" +%s)
-certificate=$(( (d1 - d2) / 86400 ))
-echo "$certificate Hari" > /etc/masaaktif
-xray2=$(systemctl status xray | grep Active | awk '{print $3}' | cut -d "(" -f2 | cut -d ")" -f1)
-if [[ $xray2 == "running" ]]; then
-echo -ne
-else
-systemctl stop xray
-systemctl start xray
-fi
-haproxy2=$(systemctl status haproxy | grep Active | awk '{print $3}' | cut -d "(" -f2 | cut -d ")" -f1)
-if [[ $haproxy2 == "running" ]]; then
-echo -ne
-else
-systemctl stop haproxy
-systemctl start haproxy
-fi
-nginx2=$( systemctl status nginx | grep Active | awk '{print $3}' | sed 's/(//g' | sed 's/)//g' )
-if [[ $nginx2 == "running" ]]; then
-echo -ne
-else
-systemctl stop nginx
-systemctl start nginx
-fi
-cd
-if [[ -e /usr/bin/kyt ]]; then
-nginx=$( systemctl status kyt | grep Active | awk '{print $3}' | sed 's/(//g' | sed 's/)//g' )
-if [[ $nginx == "running" ]]; then
-echo -ne
-else
-systemctl restart kyt
-systemctl start kyt
-fi
-fi
-ws=$(systemctl status ws | grep Active | awk '{print $3}' | cut -d "(" -f2 | cut -d ")" -f1)
-if [[ $ws == "running" ]]; then
-echo -ne
-else
-systemctl restart ws
-systemctl start ws
+
+# Watchdog: hidupkan service yang mati (dilewati kalau VPS sedang dinyatakan banned)
+if [[ "$LICENSE_STATE" != "banned" ]]; then
+    for svc in xray haproxy nginx ws; do
+        systemctl is-active --quiet "$svc" || systemctl restart "$svc"
+    done
+    if [[ -e /usr/bin/kyt ]]; then
+        systemctl is-active --quiet kyt || systemctl restart kyt
+    fi
 fi
