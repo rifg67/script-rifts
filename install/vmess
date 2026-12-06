@@ -31,7 +31,7 @@ function con() {
 
 
  while true; do
-  sleep 5
+  sleep 30   # 5s -> 30s: akuntansi tetap akurat (traffic dijumlah lalu counter di-reset)
   data=($(cat /etc/xray/config.json | grep '^###' | cut -d ' ' -f 2 | sort | uniq))
   
   if [[ ! -e /etc/limit/vmess ]]; then
@@ -39,6 +39,7 @@ function con() {
   fi
   
   for user in ${data[@]}; do
+    [ -e /etc/limit/vmess/${user} ] || continue   # lewati user tanpa limit kuota (hemat spawn proses xray)
     downlink=$(xray api stats --server=127.0.0.1:10000 -name "user>>>${user}>>>traffic>>>downlink" | grep -w "value" | awk '{print $2}' | cut -d '"' -f2)
     
     if [ -e /etc/limit/vmess/${user} ]; then
