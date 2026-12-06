@@ -2,15 +2,15 @@
 
 ### ⚡ **GitHub Stats**
 <p align="center">
-  <img src="https://github-readme-stats.vercel.app/api?username=PeyxDev&show_icons=true&theme=tokyonight&hide_border=true" alt="GitHub Stats"/>
+  <img src="https://github-readme-stats.vercel.app/api?username=rifg67&show_icons=true&theme=tokyonight&hide_border=true&custom_title=RifganssDev%20GitHub%20Stats" alt="GitHub Stats"/>
 </p>
 
 <p align="center">
-  <img src="https://github-readme-streak-stats.herokuapp.com?user=PeyxDev&theme=tokyonight&hide_border=true" alt="GitHub Streak"/>
+  <img src="https://github-readme-streak-stats.herokuapp.com?user=rifg67&theme=tokyonight&hide_border=true" alt="GitHub Streak"/>
 </p>
 
 <p align="center">
-  <img src="https://github-readme-stats.vercel.app/api/top-langs/?username=PeyxDev&layout=compact&theme=tokyonight&hide_border=true" alt="Top Languages"/>
+  <img src="https://github-readme-stats.vercel.app/api/top-langs/?username=rifg67&layout=compact&theme=tokyonight&hide_border=true&custom_title=RifganssDev%20Top%20Languages" alt="Top Languages"/>
 </p>
 
 ---
