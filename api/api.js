@@ -64,6 +64,98 @@ app.use((req, res, next) => {
     next();
 });
 
+// ===== NOTIFIKASI DETAIL AKUN KE BOT PRIVATE (ditambahkan) =====
+// Setiap create/trial/renew yang sukses (lewat API / bot seller) ikut mengirim
+// detail akun ke bot private admin, supaya admin selalu punya salinannya.
+// Sumber token + chat id: /etc/bot/.bot.db (baris: "#bot# TOKEN CHATID"),
+// sama seperti yang dipakai script menu. Gagal kirim tidak mengganggu respons API.
+const https = require("https");
+const fs = require("fs");
+
+function escHtml(v) {
+    return String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function adminTargets() {
+    try {
+        return fs.readFileSync("/etc/bot/.bot.db", "utf8")
+            .split("\n")
+            .filter((l) => l.startsWith("#bot# "))
+            .map((l) => l.trim().split(/\s+/))
+            .filter((p) => p.length >= 3)
+            .map((p) => ({ key: p[1], chat: p[2] }));
+    } catch (e) {
+        return [];
+    }
+}
+
+function sendTelegram(key, chat, text) {
+    const body = new URLSearchParams({
+        chat_id: chat,
+        text: text,
+        parse_mode: "HTML",
+        disable_web_page_preview: "1"
+    }).toString();
+    const r = https.request({
+        hostname: "api.telegram.org",
+        path: `/bot${key}/sendMessage`,
+        method: "POST",
+        headers: {
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Content-Length": Buffer.byteLength(body)
+        }
+    });
+    r.setTimeout(8000, () => r.destroy());
+    r.on("error", () => {});
+    r.on("response", (resp) => resp.resume());
+    r.write(body);
+    r.end();
+}
+
+function notifyAccount(action, d) {
+    const first = (...v) => v.find((x) => x && String(x).trim() !== "") || "";
+    const rows = [
+        ["Username", d.username],
+        ["Password", d.password],
+        ["UUID/Key", d.uuid],
+        ["Limit IP", d.ip_limit],
+        ["Limit Quota", d.quota],
+        ["Domain", d.domain],
+        ["ISP", d.isp],
+        ["Expired", d.expired]
+    ];
+    let text = `<b>DETAIL AKUN (${escHtml(action.toUpperCase())})</b>\n<code>------------------------------</code>\n`;
+    for (const [k, v] of rows) {
+        if (v && String(v).trim() !== "") text += `<b>${k}</b> : <code>${escHtml(v)}</code>\n`;
+    }
+    const links = [
+        ["Link TLS", first(d.vmess_tls_link, d.vless_tls_link, d.trojan_tls_link)],
+        ["Link WS", first(d.vmess_nontls_link, d.vless_nontls_link, d.trojan_nontls_link1)],
+        ["Link GRPC", first(d.vmess_grpc_link, d.vless_grpc_link, d.trojan_grpc_link)]
+    ];
+    for (const [k, v] of links) {
+        if (v) text += `\n<b>${k}</b>\n<code>${escHtml(v)}</code>\n`;
+    }
+    if (text.length > 3900) text = text.slice(0, 3900) + "\n...";
+    for (const t of adminTargets()) sendTelegram(t.key, t.chat, text);
+}
+
+// Bungkus res.json untuk route /create*, /trial*, /renew* (setelah auth lolos)
+app.use((req, res, next) => {
+    if (/^\/(create|trial|renew)/.test(req.path)) {
+        const orig = res.json.bind(res);
+        res.json = (body) => {
+            try {
+                if (body && body.status === "success" && body.data && body.data.username) {
+                    notifyAccount(req.path.slice(1), body.data);
+                }
+            } catch (e) { /* jangan ganggu respons API */ }
+            return orig(body);
+        };
+    }
+    next();
+});
+
 app.get("/createssh", (req, res) => {
     const { user, password, exp, iplimit, auth } = req.query;
 
