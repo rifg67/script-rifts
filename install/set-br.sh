@@ -2,7 +2,11 @@
 REPO="https://raw.githubusercontent.com/rifg67/script-rifts/main/"
 apt install rclone
 printf "q\n" | rclone config
-wget -O /root/.config/rclone/rclone.conf "${REPO}install/rclone.conf"
+# rclone.conf TIDAK lagi diunduh dari repo (isinya token Google Drive = rahasia).
+# Buat remote Google Drive milik sendiri bernama "dr":  rclone config
+if ! grep -q '^\[dr\]' /root/.config/rclone/rclone.conf 2>/dev/null; then
+    echo "[!] Remote rclone 'dr' belum ada. Jalankan: rclone config (buat remote bernama dr)"
+fi
 git clone  https://github.com/casper9/wondershaper.git
 cd wondershaper
 make install
