@@ -341,7 +341,7 @@ chmod +x /root/.acme.sh/acme.sh
 --issue \
 -d $domain \
 --standalone \
--k ec-256
+-k ec-384
 
 
 # ───────────────────────────────────────────────────────────────
