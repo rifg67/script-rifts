@@ -83,6 +83,9 @@ setup_bot() {
         # api.js terbaru (auth semua endpoint + /deleteaccount) dan script hapus akun menimpa isi zip lama
         curl -sL "https://raw.githubusercontent.com/rifg67/script-rifts/main/api/api.js" -o /usr/bin/api-xwan/api.js
         curl -sL "https://raw.githubusercontent.com/rifg67/script-rifts/main/api/delete_account.sh" -o /usr/bin/api-xwan/delete_account.sh
+        # link Trojan yang sudah benar (alamat server = ${domain}, bukan bugkamu.com) menimpa isi zip lama
+        curl -sL "https://raw.githubusercontent.com/rifg67/script-rifts/main/api/create_trojan.sh" -o /usr/bin/api-xwan/create_trojan.sh
+        curl -sL "https://raw.githubusercontent.com/rifg67/script-rifts/main/api/trial_trojan.sh" -o /usr/bin/api-xwan/trial_trojan.sh
         rm api-xwan.zip* && chmod +x api-xwan/* && cd
     fi
 
