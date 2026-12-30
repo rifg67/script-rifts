@@ -119,7 +119,8 @@ setup_bot() {
     MESSAGE="🚀 *api-xwan Installed Successfully* 🚀
 🔑 *Auth Key:* \`$AUTH_KEY\`
 🌐 *Server IP:* \`$SERVER_IP\`
-🌍 *Domain:* \`$DOMAIN\`"
+🌍 *Domain:* \`$DOMAIN\`
+🔒 *API URL:* \`https://$DOMAIN:5888\`"
 
     curl -s -X POST "https://api.telegram.org/bot$KEYAPI/sendMessage" \
         -d "chat_id=$CHATID" \

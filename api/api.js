@@ -666,6 +666,73 @@ app.get("/deleteaccount", (req, res) => {
     });
 });
 
-app.listen(PORT, "0.0.0.0", () => {
-    console.log(`Server berjalan di port ${PORT}`);
+// ===== SERVER: HTTPS + HTTP polos (hanya masa transisi) =====
+// Satu port (PORT) melayani dua protokol, dibedakan dari byte pertama koneksi:
+//   0x16 = TLS (HTTPS), selain itu = HTTP polos.
+//   API_PLAIN_HTTP=1 (default): HTTP polos masih diterima, supaya bot lama (http://) tidak langsung putus.
+//   API_PLAIN_HTTP=0          : hanya HTTPS; koneksi HTTP polos langsung ditutup. Setel ini setelah bot pindah ke https://.
+// Sertifikat: sertifikat domain VPS (/etc/xray/xray.crt + xray.key), bisa diganti lewat API_TLS_CERT / API_TLS_KEY.
+// Dibaca ulang berkala, jadi perpanjangan otomatis dari acme.sh terpakai tanpa restart.
+const _fs = require("fs");
+const _net = require("net");
+const _http = require("http");
+const _https = require("https");
+const TLS_CERT = process.env.API_TLS_CERT || "/etc/xray/xray.crt";
+const TLS_KEY = process.env.API_TLS_KEY || "/etc/xray/xray.key";
+const PLAIN_HTTP = process.env.API_PLAIN_HTTP !== "0";
+const CERT_RELOAD_MS = parseInt(process.env.API_CERT_RELOAD_MS || "", 10) || 6 * 60 * 60 * 1000;
+const SNIFF_TIMEOUT_MS = parseInt(process.env.API_SNIFF_TIMEOUT_MS || "", 10) || 10000;
+
+function loadTls() {
+    return { cert: _fs.readFileSync(TLS_CERT), key: _fs.readFileSync(TLS_KEY), minVersion: "TLSv1.2" };
+}
+
+let httpsServer = null;
+try {
+    httpsServer = _https.createServer(loadTls(), app);
+    setInterval(() => {
+        try { httpsServer.setSecureContext(loadTls()); }
+        catch (e) { console.error(`[PERINGATAN] gagal membaca ulang sertifikat: ${e.message}`); }
+    }, CERT_RELOAD_MS).unref();
+} catch (e) {
+    console.error(`[ERROR] sertifikat TLS tidak bisa dibaca (${TLS_CERT}): ${e.message}`);
+}
+
+if (!httpsServer && !PLAIN_HTTP) {
+    console.error("[FATAL] HTTPS tidak tersedia dan API_PLAIN_HTTP=0, API tidak dijalankan.");
+    process.exit(1);
+}
+if (!httpsServer) {
+    console.error("[PERINGATAN] API berjalan HANYA dengan HTTP polos: kunci auth dan data akun terlihat di jaringan.");
+}
+
+let lastPlainWarn = 0;
+const plainServer = _http.createServer((req, res) => {
+    const now = Date.now();
+    if (now - lastPlainWarn > 60000) {
+        lastPlainWarn = now;
+        console.warn(`[PERINGATAN] request HTTP polos dari ${req.socket.remoteAddress}: pindahkan klien ke https://`);
+    }
+    app(req, res);
 });
+
+const server = _net.createServer((socket) => {
+    socket.on("error", () => {});
+    // klien yang tidak mengirim apa-apa dalam beberapa detik ditutup
+    socket.setTimeout(SNIFF_TIMEOUT_MS, () => socket.destroy());
+    socket.once("data", (chunk) => {
+        socket.setTimeout(0);
+        socket.pause();
+        socket.unshift(chunk);
+        const isTls = chunk[0] === 0x16;
+        const target = isTls ? httpsServer : (PLAIN_HTTP ? plainServer : null);
+        if (!target) { socket.destroy(); return; }
+        target.emit("connection", socket);
+        process.nextTick(() => socket.resume());
+    });
+});
+
+server.listen(PORT, "0.0.0.0", () => {
+    console.log(`Server berjalan di port ${PORT} (HTTPS: ${httpsServer ? "aktif" : "TIDAK aktif"}, HTTP polos: ${PLAIN_HTTP ? "aktif" : "mati"})`);
+});
+// ===== END SERVER =====
